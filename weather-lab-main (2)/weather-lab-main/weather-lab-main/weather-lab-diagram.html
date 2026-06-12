@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Weather Lab — 데이터 흐름 시뮬레이터</title>
+<style>
+:root{
+  --bg:#0c1018;--surface:#141a24;--surface2:#1c2534;
+  --border:rgba(255,255,255,0.07);--text:#e8edf5;--muted:#64748b;
+  --amber:#f59e0b;--sky:#38bdf8;--teal:#2dd4bf;
+  --violet:#a78bfa;--coral:#fb923c;--emerald:#34d399;--rose:#f87171;
+}
+*{box-sizing:border-box;}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Segoe UI","Noto Sans KR",sans-serif;height:100vh;display:flex;flex-direction:column;overflow:hidden;}
+
+/* ── HEADER ── */
+header{padding:0 24px;height:52px;display:flex;align-items:center;justify-content:space-between;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;}
+.hd-title{font-size:14px;font-weight:700;letter-spacing:-0.03em;display:flex;align-items:center;gap:8px;}
+.hd-title .dot{width:8px;height:8px;border-radius:50%;background:var(--amber);}
+.hd-steps{display:flex;align-items:center;gap:4px;}
+.step-pip{width:22px;height:4px;border-radius:2px;background:var(--border);transition:background .35s,width .35s;}
+.step-pip.done{background:var(--emerald);}
+.step-pip.cur{background:var(--amber);width:32px;}
+.hd-counter{font-size:11px;color:var(--muted);margin-left:10px;min-width:36px;}
+
+/* ── TOOLBAR ── */
+.toolbar{display:flex;align-items:center;gap:8px;padding:8px 24px;background:rgba(12,16,24,.85);border-bottom:1px solid var(--border);flex-shrink:0;backdrop-filter:blur(8px);}
+.tb-btn{border:1px solid var(--border);background:var(--surface2);color:#cbd5e1;border-radius:8px;padding:7px 16px;font-size:13px;cursor:pointer;transition:all .15s;}
+.tb-btn:hover{background:#263046;border-color:rgba(255,255,255,.15);color:var(--text);}
+.tb-btn.primary{border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.1);color:#bae6fd;}
+.tb-btn.primary:hover{background:rgba(56,189,248,.2);}
+.tb-sep{width:1px;height:20px;background:var(--border);margin:0 4px;}
+.speed-wrap{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;margin-left:4px;}
+input[type=range]{width:110px;accent-color:var(--sky);}
+
+/* ── LAYOUT ── */
+.workspace{flex:1;display:flex;min-height:0;}
+.side-panel{width:280px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;transition:transform .3s;}
+.sp-head{padding:16px 18px 12px;border-bottom:1px solid var(--border);}
+.sp-step-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 6px;border-radius:20px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.3);font-size:10px;font-weight:700;color:var(--amber);letter-spacing:.06em;margin-bottom:10px;}
+.sp-step-badge .n{font-size:15px;font-weight:900;}
+.sp-title{font-size:16px;font-weight:800;letter-spacing:-0.04em;line-height:1.25;margin-bottom:4px;}
+.sp-subtitle{font-size:10px;font-weight:700;letter-spacing:.1em;color:var(--muted);text-transform:uppercase;}
+.sp-body{flex:1;overflow-y:auto;padding:14px 18px;scrollbar-width:thin;scrollbar-color:var(--surface2) transparent;}
+.sp-desc{font-size:12.5px;color:#94a3b8;line-height:1.72;word-break:keep-all;}
+.sp-divider{height:1px;background:var(--border);margin:12px 0;}
+.sp-tag-row{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px;}
+.sp-tag{padding:3px 8px;border-radius:4px;font-size:10px;font-weight:600;letter-spacing:.04em;}
+.tag-hw{background:rgba(245,158,11,.15);color:var(--amber);}
+.tag-comm{background:rgba(56,189,248,.12);color:var(--sky);}
+.tag-db{background:rgba(45,212,191,.12);color:var(--teal);}
+.tag-ml{background:rgba(167,139,250,.12);color:var(--violet);}
+.tag-dash{background:rgba(251,146,60,.12);color:var(--coral);}
+.tag-ext{background:rgba(52,211,153,.12);color:var(--emerald);}
+.sp-empty{padding:30px 18px;text-align:center;color:#374151;font-size:13px;line-height:1.8;}
+.sp-empty .icon{font-size:28px;margin-bottom:8px;}
+
+/* ── CANVAS ── */
+.canvas-wrap{flex:1;overflow-x:auto;overflow-y:auto;background:radial-gradient(ellipse at 20% 40%,rgba(245,158,11,.05),transparent 45%),radial-gradient(ellipse at 80% 60%,rgba(167,139,250,.05),transparent 45%),var(--bg);}
+.canvas{position:relative;width:1980px;height:100%;min-height:940px;}
+.grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);background-size:44px 44px;}
+
+/* lane separators */
+.lane-sep{position:absolute;left:30px;right:30px;border-top:1px dashed rgba(255,255,255,.06);}
+.lane-tag{position:absolute;left:36px;font-size:10px;font-weight:700;letter-spacing:.08em;color:#2a3448;}
+
+/* SVG */
+svg.lines{position:absolute;top:0;left:0;width:1980px;height:940px;pointer-events:none;z-index:2;}
+.rt{stroke:rgba(255,255,255,.1);stroke-width:1.8;fill:none;stroke-dasharray:6 6;}
+.rt.on{stroke-width:2.5;stroke-dasharray:none;}
+.rt-hw.on{stroke:var(--amber);}
+.rt-comm.on{stroke:var(--sky);}
+.rt-db.on{stroke:var(--teal);}
+.rt-ml.on{stroke:var(--violet);}
+.rt-dash.on{stroke:var(--coral);}
+.ar-hw{fill:var(--amber);} .ar-comm{fill:var(--sky);} .ar-db{fill:var(--teal);} .ar-ml{fill:var(--violet);} .ar-dash{fill:var(--coral);}
+.ar-off{fill:rgba(255,255,255,.15);}
+
+/* ── BLOCKS ── */
+.blk{position:absolute;z-index:10;border-radius:10px;background:var(--surface);border:1px solid var(--border);border-top-width:3px;padding:13px 14px;cursor:default;transition:transform .2s,background .2s,border-color .2s,box-shadow .2s;}
+.blk.active{transform:translateY(-3px);background:var(--surface2);}
+.blk.done{opacity:.6;}
+.blk-icon{font-size:18px;line-height:1;margin-bottom:5px;}
+.blk-name{font-size:12px;font-weight:800;letter-spacing:-0.03em;line-height:1.25;}
+.blk-sub{font-size:10px;color:var(--muted);margin-top:3px;line-height:1.4;}
+.blk-badge{display:none;margin-top:7px;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:700;}
+.blk-badge.show{display:inline-block;}
+
+/* block color variants */
+.hw{border-top-color:var(--amber);}  .hw.active{box-shadow:0 8px 24px rgba(245,158,11,.2);}
+.comm{border-top-color:var(--sky);}  .comm.active{box-shadow:0 8px 24px rgba(56,189,248,.2);}
+.db{border-top-color:var(--teal);}   .db.active{box-shadow:0 8px 24px rgba(45,212,191,.2);}
+.ml{border-top-color:var(--violet);} .ml.active{box-shadow:0 8px 24px rgba(167,139,250,.2);}
+.dash{border-top-color:var(--coral);}.dash.active{box-shadow:0 8px 24px rgba(251,146,60,.2);}
+.ext{border-top-color:var(--emerald);}.ext.active{box-shadow:0 8px 24px rgba(52,211,153,.2);}
+
+/* feature grid inside featureVec block */
+.feat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:8px;}
+.feat-cell{padding:5px 4px;border-radius:6px;background:rgba(255,255,255,.04);border:1px solid var(--border);text-align:center;font-size:10px;transition:background .3s,border-color .3s;}
+.feat-cell.lit{background:rgba(167,139,250,.2);border-color:rgba(167,139,250,.5);}
+.feat-cell .fn{font-weight:700;color:#e2e8f0;}
+.feat-cell .fv{color:var(--muted);font-size:9px;}
+
+/* eval rows */
+.eval-row{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dashed rgba(255,255,255,.06);font-size:11px;}
+.eval-row span{color:var(--muted);}
+.eval-row b{color:var(--text);}
+
+/* ── PACKETS ── */
+.pkt{position:absolute;z-index:20;width:14px;height:14px;border-radius:3px;transform:translate(-50%,-50%) rotate(45deg);opacity:0;transition:opacity .2s;}
+.pkt.show{opacity:1;}
+.pkt.hw{background:var(--amber);box-shadow:0 0 12px rgba(245,158,11,.8);}
+.pkt.comm{background:var(--sky);box-shadow:0 0 12px rgba(56,189,248,.8);}
+.pkt.db{background:var(--teal);box-shadow:0 0 12px rgba(45,212,191,.8);}
+.pkt.ml{background:var(--violet);box-shadow:0 0 12px rgba(167,139,250,.8);}
+.pkt.dash{background:var(--coral);box-shadow:0 0 12px rgba(251,146,60,.8);}
+.pkt.ext{background:var(--emerald);box-shadow:0 0 12px rgba(52,211,153,.8);}
+
+.pkt-lbl{position:absolute;z-index:21;transform:translate(-50%,-160%);padding:4px 8px;border-radius:6px;background:rgba(20,26,36,.96);border:1px solid rgba(255,255,255,.1);color:#e2e8f0;font-size:10px;white-space:nowrap;opacity:0;pointer-events:none;}
+.pkt-lbl.show{opacity:1;}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hd-title"><div class="dot"></div>Weather Lab — 데이터 흐름 시뮬레이터</div>
+  <div style="display:flex;align-items:center;gap:12px;">
+    <div class="hd-steps" id="stepPips"></div>
+    <div class="hd-counter" id="stepCounter">0 / 9</div>
+  </div>
+</header>
+
+<div class="toolbar">
+  <button class="tb-btn primary" id="btnPlay">▶ 재생</button>
+  <button class="tb-btn" id="btnNext">다음 →</button>
+  <button class="tb-btn" id="btnPrev">← 이전</button>
+  <div class="tb-sep"></div>
+  <button class="tb-btn" id="btnReset">↺ 처음</button>
+  <div class="tb-sep"></div>
+  <div class="speed-wrap">속도<input type="range" id="speedRange" min="0.5" max="2" step="0.1" value="1"><span id="speedLabel">1.0×</span></div>
+</div>
+
+<div class="workspace">
+
+  <!-- side panel -->
+  <div class="side-panel" id="sidePanel">
+    <div class="sp-head">
+      <div class="sp-step-badge"><span class="n" id="spNum">-</span>&nbsp;STEP</div>
+      <div class="sp-title" id="spTitle">시작하기</div>
+      <div class="sp-subtitle" id="spSub">재생 버튼을 누르세요</div>
+    </div>
+    <div class="sp-body">
+      <div class="sp-empty" id="spEmpty"><div class="icon">⚡</div>단계를 선택하면<br>각 블록의 작동 방식이<br>여기에 설명됩니다.</div>
+      <div class="sp-desc" id="spDesc" style="display:none"></div>
+      <div class="sp-divider" id="spDiv" style="display:none"></div>
+      <div class="sp-tag-row" id="spTags" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- canvas -->
+  <div class="canvas-wrap" id="canvasWrap">
+    <div class="canvas" id="canvas">
+      <div class="grid"></div>
+
+      <!-- lane separators -->
+      <div class="lane-sep" style="top:238px;"></div>
+      <div class="lane-sep" style="top:468px;"></div>
+      <div class="lane-sep" style="top:700px;"></div>
+      <div class="lane-tag" style="top:214px;">LAYER 1 — HARDWARE &amp; COLLECTION</div>
+      <div class="lane-tag" style="top:444px;">LAYER 2 — DATABASE &amp; EXTERNAL API</div>
+      <div class="lane-tag" style="top:676px;">LAYER 3 — PROCESSING &amp; ML OUTPUT</div>
+
+      <svg class="lines" id="lineSvg" width="1980" height="940">
+        <defs>
+          <marker id="arr-hw"   viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10z" class="ar-hw"/></marker>
+          <marker id="arr-comm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10z" class="ar-comm"/></marker>
+          <marker id="arr-db"   viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10z" class="ar-db"/></marker>
+          <marker id="arr-ml"   viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10z" class="ar-ml"/></marker>
+          <marker id="arr-dash" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10z" class="ar-dash"/></marker>
+          <marker id="arr-ext"  viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10z" fill="var(--emerald)"/></marker>
+          <marker id="arr-off"  viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10z" class="ar-off"/></marker>
+        </defs>
+        <g id="pathsG"></g>
+      </svg>
+
+      <!-- ROW 1 : Hardware & Collection -->
+      <div class="blk hw" id="blk-rp2040" style="left:60px;top:70px;width:195px;">
+        <div class="blk-icon">🔌</div>
+        <div class="blk-name">RP2040</div>
+        <div class="blk-sub">Arduino Nano Connect<br>USB_SERIAL_MODE=true</div>
+        <div class="blk-badge hw" id="badge-rp2040" style="color:var(--amber);background:rgba(245,158,11,.15);">EMU ACTIVE</div>
+      </div>
+      <div class="blk comm" id="blk-modbus" style="left:330px;top:70px;width:195px;">
+        <div class="blk-icon">📡</div>
+        <div class="blk-name">Modbus RTU</div>
+        <div class="blk-sub">COM5 · 9600 baud · 8N1<br>FC03 Read Holding Reg</div>
+      </div>
+      <div class="blk comm" id="blk-pycol" style="left:600px;top:70px;width:220px;">
+        <div class="blk-icon">🐍</div>
+        <div class="blk-name">Python 수집기</div>
+        <div class="blk-sub">collect_rp2040_modbus.py<br>pymodbus 3.x · 1초 주기</div>
+      </div>
+      <div class="blk db" id="blk-powerRt" style="left:900px;top:60px;width:230px;">
+        <div class="blk-icon">🗄️</div>
+        <div class="blk-name">power_realtime</div>
+        <div class="blk-sub">measured_at + device_id PK<br>ON DUPLICATE KEY UPDATE</div>
+        <div class="blk-badge" id="badge-powerRt" style="color:var(--teal);background:rgba(45,212,191,.12);">row ready</div>
+      </div>
+
+      <!-- ROW 2 : DB & External -->
+      <div class="blk ext" id="blk-pubapi" style="left:60px;top:290px;width:195px;">
+        <div class="blk-icon">🌤</div>
+        <div class="blk-name">공공 API</div>
+        <div class="blk-sub">기상청 ASOS<br>군산 108 관측소</div>
+      </div>
+      <div class="blk ext" id="blk-wxcol" style="left:330px;top:290px;width:215px;">
+        <div class="blk-icon">📥</div>
+        <div class="blk-name">기상 수집기</div>
+        <div class="blk-sub">collect_weather_backfill.py<br>30일 · 약 720행</div>
+      </div>
+      <div class="blk db" id="blk-weatherH" style="left:625px;top:280px;width:230px;">
+        <div class="blk-icon">🌡️</div>
+        <div class="blk-name">weather_hourly</div>
+        <div class="blk-sub">obs_time + source + loc PK<br>기온·습도·풍속·강수</div>
+        <div class="blk-badge" id="badge-weatherH" style="color:var(--teal);background:rgba(45,212,191,.12);">row ready</div>
+      </div>
+      <div class="blk db" id="blk-powerH" style="left:930px;top:280px;width:230px;">
+        <div class="blk-icon">📊</div>
+        <div class="blk-name">power_hourly</div>
+        <div class="blk-sub">SQL VIEW · AVG(power_kw)<br>hour_time + device_id</div>
+        <div class="blk-badge" id="badge-powerH" style="color:var(--teal);background:rgba(45,212,191,.12);">view ready</div>
+      </div>
+      <div class="blk dash" id="blk-streamlit" style="left:1380px;top:280px;width:255px;">
+        <div class="blk-icon">🖥️</div>
+        <div class="blk-name">Streamlit</div>
+        <div class="blk-sub">app.py · 3초 갱신<br>Plotly dark 실시간 차트</div>
+      </div>
+
+      <!-- ROW 3 : Processing -->
+      <div class="blk db" id="blk-join" style="left:540px;top:510px;width:270px;min-height:130px;">
+        <div class="blk-icon">🔗</div>
+        <div class="blk-name">Time JOIN</div>
+        <div class="blk-sub">weather_hourly ⋈ power_hourly<br>obs_time = hour_time<br>source=public · device_id</div>
+        <div class="blk-badge" id="badge-join" style="color:var(--teal);background:rgba(45,212,191,.12);">joined</div>
+      </div>
+      <div class="blk ml" id="blk-featvec" style="left:900px;top:495px;width:370px;min-height:165px;">
+        <div class="blk-icon">🧮</div>
+        <div class="blk-name">8-Feature Vector</div>
+        <div class="blk-sub" style="margin-bottom:6px;">MinMaxScaler 정규화 후 ML 입력</div>
+        <div class="feat-grid" id="featGrid"></div>
+      </div>
+
+      <!-- ROW 4 : ML Output -->
+      <div class="blk ml" id="blk-baseline" style="left:280px;top:740px;width:250px;min-height:130px;">
+        <div class="blk-icon">📈</div>
+        <div class="blk-name">Baseline 모델</div>
+        <div class="blk-sub">HistGradientBoosting<br>t→t+1 예측 · 8-feature</div>
+        <div class="eval-row"><span>test MAE</span><b id="baseMae">-</b></div>
+        <div class="eval-row"><span>test R²</span><b id="baseR2">-</b></div>
+      </div>
+      <div class="blk ml" id="blk-lstm" style="left:610px;top:740px;width:250px;min-height:130px;">
+        <div class="blk-icon">🤖</div>
+        <div class="blk-name">LSTM 모델</div>
+        <div class="blk-sub">35시간 시퀀스 × 8-feature<br>LSTM(64) → Dense(1)</div>
+        <div class="eval-row"><span>test MAE</span><b id="lstmMae">-</b></div>
+        <div class="eval-row"><span>test R²</span><b id="lstmR2">-</b></div>
+      </div>
+      <div class="blk ml" id="blk-eval" style="left:940px;top:740px;width:280px;min-height:130px;">
+        <div class="blk-icon">🏆</div>
+        <div class="blk-name">성능 비교</div>
+        <div class="blk-sub">Baseline vs LSTM</div>
+        <div class="eval-row"><span>Baseline MAE</span><b id="evalBase">-</b></div>
+        <div class="eval-row"><span>LSTM MAE</span><b id="evalLstm">-</b></div>
+        <div class="eval-row"><span>개선율</span><b id="evalImprv" style="color:var(--emerald)">-</b></div>
+      </div>
+
+      <!-- packets -->
+      <div class="pkt hw" id="pkt0"></div><div class="pkt-lbl" id="lbl0"></div>
+      <div class="pkt comm" id="pkt1"></div><div class="pkt-lbl" id="lbl1"></div>
+      <div class="pkt db" id="pkt2"></div><div class="pkt-lbl" id="lbl2"></div>
+      <div class="pkt ext" id="pkt3"></div><div class="pkt-lbl" id="lbl3"></div>
+      <div class="pkt ml" id="pkt4"></div><div class="pkt-lbl" id="lbl4"></div>
+      <div class="pkt dash" id="pkt5"></div><div class="pkt-lbl" id="lbl5"></div>
+    </div><!-- /canvas -->
+  </div><!-- /canvas-wrap -->
+
+</div><!-- /workspace -->
+
+<script>
+/* ── BLOCK META ── */
+const BLK = {
+  'rp2040':    {x:60,   y:70,  w:195, h:100},
+  'modbus':    {x:330,  y:70,  w:195, h:100},
+  'pycol':     {x:600,  y:70,  w:220, h:100},
+  'powerRt':   {x:900,  y:60,  w:230, h:110},
+  'pubapi':    {x:60,   y:290, w:195, h:100},
+  'wxcol':     {x:330,  y:290, w:215, h:100},
+  'weatherH':  {x:625,  y:280, w:230, h:110},
+  'powerH':    {x:930,  y:280, w:230, h:110},
+  'streamlit': {x:1380, y:280, w:255, h:110},
+  'join':      {x:540,  y:510, w:270, h:130},
+  'featvec':   {x:900,  y:495, w:370, h:165},
+  'baseline':  {x:280,  y:740, w:250, h:130},
+  'lstm':      {x:610,  y:740, w:250, h:130},
+  'eval':      {x:940,  y:740, w:280, h:130},
+};
+
+function cx(id){const b=BLK[id];return b.x+b.w/2;}
+function cy(id){const b=BLK[id];return b.y+b.h/2;}
+function rx(id){const b=BLK[id];return b.x+b.w;}
+function lx(id){return BLK[id].x;}
+function ty(id){return BLK[id].y;}
+function by(id){const b=BLK[id];return b.y+b.h;}
+
+/* ── ROUTES ── */
+const ROUTES = {
+  rp2040ToModbus:   [[255,115],[330,115]],
+  modbusToCol:      [[525,115],[600,115]],
+  colToRT:          [[820,115],[900,115]],
+  rtToHourly:       [[cx('powerRt'),by('powerRt')],[cx('powerRt'),260],[cx('powerH'),260],[cx('powerH'),by('powerH')-60]],
+  pubToWx:          [[255,335],[330,335]],
+  wxToWeather:      [[545,335],[625,335]],
+  weatherToJoin:    [[cx('weatherH'),by('weatherH')],[cx('weatherH'),475],[675,475],[675,510]],
+  powerHToJoin:     [[cx('powerH'),by('powerH')],[cx('powerH'),475],[810,475],[810,510]],
+  joinToFeat:       [[810,575],[900,575]],
+  featToBase:       [[cx('featvec'),by('featvec')],[cx('featvec'),715],[405,715],[405,740]],
+  featToLstm:       [[cx('featvec'),by('featvec')],[cx('featvec'),715],[735,715],[735,740]],
+  baseToEval:       [[rx('baseline'),cy('baseline')],[lx('eval'),cy('eval')]],
+  lstmToEval:       [[rx('lstm'),cy('lstm')],[lx('eval'),cy('lstm')]],
+  rtToStreamlit:    [[rx('powerRt'),cy('powerRt')],[1280,cy('powerRt')],[1280,335],[1380,335]],
+};
+
+const ROUTE_TYPE = {
+  rp2040ToModbus:'hw', modbusToCol:'comm', colToRT:'db', rtToHourly:'db',
+  pubToWx:'ext', wxToWeather:'ext', weatherToJoin:'db', powerHToJoin:'db',
+  joinToFeat:'ml', featToBase:'ml', featToLstm:'ml', baseToEval:'ml', lstmToEval:'ml',
+  rtToStreamlit:'dash',
+};
+
+const FEATURES = [
+  {n:'기온',v:'27.4°C'},{n:'습도',v:'63%'},{n:'풍속',v:'2.1 m/s'},{n:'일사',v:'0 W/m²'},
+  {n:'강수',v:'0 mm'},{n:'발전량',v:'43.1 kW'},{n:'패널온도',v:'31.2°C'},{n:'패널습도',v:'55%'},
+];
+
+/* ── STAGES ── */
+const STAGES = [
+  {
+    title:'RP2040 센서 데이터 생성', sub:'HARDWARE → PROTOCOL',
+    desc:'RP2040(Arduino Nano Connect)이 NTP(pool.ntp.org)로 한국 시각(UTC+9)을 동기화한 뒤, 서울 기준 일조 패턴을 시뮬레이션하여 일사량·온도·습도·PV 발전량을 계산합니다. Holding Register 주소 0(일사×10), 1(온도×10), 2(습도×10)에 10초 주기로 갱신하며, USB_SERIAL_MODE=true로 설정해 RS485 없이 USB CDC(COM5)만으로 Modbus RTU 통신을 구현합니다.',
+    tags:[['hw','HARDWARE'],['comm','MODBUS RTU']],
+    active:['rp2040','modbus'], routes:['rp2040ToModbus'],
+    anim:[{pkt:0,type:'hw',route:'rp2040ToModbus',lbl:'reg[0]=430 reg[1]=278 reg[2]=427'}],
+    badges:{},
+  },
+  {
+    title:'Modbus RTU 데이터 수신', sub:'PROTOCOL → SOFTWARE',
+    desc:'collect_rp2040_modbus.py가 pymodbus 3.x의 ModbusSerialClient로 COM5를 9600 baud·8N1로 열고, 1초 간격으로 FC03(Read Holding Registers, 주소 0·count=3)을 전송합니다. 응답을 reg[0]÷100=power_kw, reg[1]÷10=온도(°C), reg[2]÷10=습도(%)로 변환합니다. CRC 오류나 타임아웃 시 [WARN]만 출력하고 다음 사이클로 진행합니다.',
+    tags:[['comm','COM5 9600baud'],['comm','FC03']],
+    active:['modbus','pycol'], routes:['modbusToCol'],
+    anim:[{pkt:1,type:'comm',route:'modbusToCol',lbl:'FC03 응답 → 43.0 kW / 27.8°C / 42.7%'}],
+    badges:{},
+  },
+  {
+    title:'MySQL power_realtime 적재', sub:'SOFTWARE → DATABASE',
+    desc:'pymysql로 localhost:3306에 접속해 power_realtime 테이블에 INSERT합니다. (measured_at, device_id) 복합 PRIMARY KEY와 ON DUPLICATE KEY UPDATE를 함께 사용해 같은 초에 중복 INSERT가 발생해도 덮어씁니다. device_id는 .env의 DEVICE_ID(기본 RP2040-EMU-01)를 사용하므로 멀티 디바이스도 device_id로 구분해 같은 테이블에 저장할 수 있습니다.',
+    tags:[['db','power_realtime'],['db','1초 1행']],
+    active:['pycol','powerRt'], routes:['colToRT'],
+    anim:[{pkt:2,type:'db',route:'colToRT',lbl:'power_kw=43.0 temp=27.8 hum=42.7'}],
+    badges:{'powerRt':true},
+  },
+  {
+    title:'power_hourly VIEW 시간 집계', sub:'RAW TABLE → AGGREGATED VIEW',
+    desc:'power_realtime의 초단위 측정을 DATE_FORMAT(measured_at, \'%Y-%m-%d %H:00:00\')으로 묶어 AVG(power_kw), AVG(temperature), AVG(humidity)를 반환하는 SQL VIEW입니다. CREATE OR REPLACE VIEW로 정의돼 있어 테이블 변경 없이 항상 최신 집계를 반영합니다. ML 학습과 Streamlit 대시보드 모두 이 VIEW를 참조합니다.',
+    tags:[['db','SQL VIEW'],['db','AVG·1시간']],
+    active:['powerRt','powerH'], routes:['rtToHourly'],
+    anim:[{pkt:2,type:'db',route:'rtToHourly',lbl:'AVG(power_kw)=43.1 @ 2026-06-12 15:00'}],
+    badges:{'powerH':true},
+  },
+  {
+    title:'공공 API 기상 데이터 수집', sub:'EXTERNAL API → COLLECTOR',
+    desc:'공공데이터포털 ASOS 시간자료 API(군산 108번)에 serviceKey·날짜·시간 범위를 파라미터로 전달하면 기온(ta)·습도(hm)·풍속(ws)·강수(rn)를 JSON으로 반환합니다. collect_weather_backfill.py가 날짜 루프로 최대 30일치를 순차 수집해 weather_hourly에 약 720행을 적재합니다.',
+    tags:[['ext','ASOS 군산 108'],['ext','30일 720행']],
+    active:['pubapi','wxcol'], routes:['pubToWx'],
+    anim:[{pkt:3,type:'ext',route:'pubToWx',lbl:'2026-06-11 14:00 기온=27.4 습도=63'}],
+    badges:{},
+  },
+  {
+    title:'weather_hourly 저장', sub:'COLLECTOR → DATABASE',
+    desc:'save_weather_hourly()가 (obs_time, source, location_key) UNIQUE KEY로 weather_hourly에 INSERT합니다. ON DUPLICATE KEY UPDATE로 재수집 시 자동 갱신되며, solar_radiation은 공공 ASOS 미제공으로 NULL 저장됩니다. ml_shared.py의 load_joined()가 이 NULL을 0으로 보간해 sklearn·LSTM이 NaN 없이 학습할 수 있게 합니다.',
+    tags:[['db','weather_hourly'],['ext','solar_radiation→0 보간']],
+    active:['wxcol','weatherH'], routes:['wxToWeather'],
+    anim:[{pkt:3,type:'ext',route:'wxToWeather',lbl:'weather_hourly INSERT 완료'}],
+    badges:{'weatherH':true},
+  },
+  {
+    title:'Time JOIN 및 Feature Vector 생성', sub:'JOIN → ML INPUT (8-Feature)',
+    desc:'load_joined()가 weather_hourly와 power_hourly를 obs_time=hour_time 조건으로 INNER JOIN해 8개 feature 행을 만듭니다. 기온·습도·풍속·일사·강수·power_kw·panel_temp·panel_humidity. MinMaxScaler로 [0,1] 정규화 후 LSTM 시퀀스(shape=35×8)와 Baseline 입력으로 분기됩니다.',
+    tags:[['ml','INNER JOIN'],['ml','8 Features'],['ml','MinMaxScaler']],
+    active:['weatherH','powerH','join','featvec'], routes:['weatherToJoin','powerHToJoin','joinToFeat'],
+    anim:[
+      {pkt:2,type:'db',route:'weatherToJoin',lbl:'weather row →'},
+      {pkt:3,type:'ext',route:'powerHToJoin',lbl:'power row →'},
+    ],
+    parallel:true,
+    afterAnim:{pkt:4,type:'ml',route:'joinToFeat',lbl:'[27.4, 63, 2.1, 0, 0, 43.1, 31.2, 55]'},
+    badges:{'join':true},
+    featLit:true,
+  },
+  {
+    title:'ML 모델 학습 및 성능 비교', sub:'FEATURE → BASELINE + LSTM → EVALUATION',
+    desc:'Baseline(HistGradientBoosting): 시각 t의 8개 feature → t+1 power_kw 예측. 단순하지만 빠르고 해석이 쉽습니다. LSTM: 과거 35시간 × 8-feature 시퀀스를 LSTM(64) → Dense(1)로 처리해 장기 패턴을 학습합니다. test_ratio=0.2로 분리한 테스트셋에서 MAE·RMSE·R²를 계산해 두 모델의 예측력을 비교합니다.',
+    tags:[['ml','HistGradientBoosting'],['ml','LSTM(64)→Dense(1)'],['ml','MAE·RMSE·R²']],
+    active:['featvec','baseline','lstm','eval'],
+    routes:['featToBase','featToLstm','baseToEval','lstmToEval'],
+    anim:[
+      {pkt:4,type:'ml',route:'featToBase',lbl:'8-feature → Baseline'},
+      {pkt:1,type:'ml',route:'featToLstm',lbl:'35h×8 → LSTM'},
+    ],
+    parallel:true,
+    fillEval:true,
+    badges:{},
+  },
+  {
+    title:'Streamlit 실시간 대시보드', sub:'DATABASE → DASHBOARD',
+    desc:'app.py가 3초 주기 while 루프로 power_realtime을 SELECT(최신 100행)해 Plotly dark 테마 라인차트로 렌더링합니다. DESCRIBE로 컬럼을 먼저 조회해 timestamp/created_at/obs_time 등 다양한 컬럼명에 자동 대응합니다. AI 모델 성적표(MAE·RMSE·R²)도 우측 패널에 함께 표시해 발전량과 예측 성능을 한 화면에서 모니터링합니다.',
+    tags:[['dash','Streamlit'],['dash','3초 갱신'],['dash','Plotly dark']],
+    active:['powerRt','streamlit'], routes:['rtToStreamlit'],
+    anim:[{pkt:5,type:'dash',route:'rtToStreamlit',lbl:'실시간 43.0 kW → 대시보드'}],
+    badges:{},
+  },
+];
+
+const ALL_BLKS = Object.keys(BLK);
+const state = {cur:0, playing:false, timer:null, frames:[], seqTimer:null};
+
+/* ── BUILD FEAT GRID ── */
+(function(){
+  const g = document.getElementById('featGrid');
+  FEATURES.forEach(f=>{
+    const d=document.createElement('div');
+    d.className='feat-cell';d.id='fc'+f.n;
+    d.innerHTML=`<div class="fn">${f.n}</div><div class="fv">${f.v}</div>`;
+    g.appendChild(d);
+  });
+})();
+
+/* ── BUILD STEP PIPS ── */
+(function(){
+  const c=document.getElementById('stepPips');
+  for(let i=0;i<STAGES.length;i++){
+    const d=document.createElement('div');d.className='step-pip';d.id='pip'+i;c.appendChild(d);
+  }
+})();
+
+/* ── RENDER ROUTES (static dashed) ── */
+const pathEls = {};
+function renderRoutes(){
+  const g=document.getElementById('pathsG');
+  Object.entries(ROUTES).forEach(([name,pts])=>{
+    const p=document.createElementNS('http://www.w3.org/2000/svg','path');
+    p.setAttribute('id','rt-'+name);
+    p.setAttribute('class','rt');
+    p.setAttribute('d',pts.map((pt,i)=>`${i?'L':'M'}${pt[0]},${pt[1]}`).join(' '));
+    p.setAttribute('marker-end','url(#arr-off)');
+    g.appendChild(p);pathEls[name]=p;
+  });
+}
+
+function setRouteActive(names){
+  Object.entries(pathEls).forEach(([n,el])=>{
+    const on=names.includes(n);const t=ROUTE_TYPE[n]||'db';
+    el.className.baseVal='rt'+(on?` on rt-${t}`:'');
+    el.setAttribute('marker-end',on?`url(#arr-${t})`:'url(#arr-off)');
+  });
+}
+
+/* ── PACKET ANIMATION ── */
+function pkt(i){return document.getElementById('pkt'+i);}
+function lbl(i){return document.getElementById('lbl'+i);}
+
+function hideAll(){
+  for(let i=0;i<6;i++){pkt(i).classList.remove('show');lbl(i).classList.remove('show');}
+}
+
+function cancelFrames(){
+  state.frames.forEach(id=>cancelAnimationFrame(id));state.frames=[];
+  if(state.seqTimer){clearTimeout(state.seqTimer);state.seqTimer=null;}
+}
+
+function animPkt(pi,route,labelTxt,keepVisible){
+  const pts=ROUTES[route];const pe=pkt(pi);const le=lbl(pi);
+  return new Promise(res=>{
+    if(!pts||pts.length<2){res();return;}
+    pe.classList.add('show');le.classList.add('show');le.textContent=labelTxt||'';
+    let seg=0,fr=0;
+    const fpSeg=Math.max(16,Math.round(50/parseFloat(document.getElementById('speedRange').value)));
+    function step(){
+      const a=pts[seg],b=pts[seg+1];
+      const p=Math.min(1,fr/fpSeg);
+      const e=p<0.5?2*p*p:1-Math.pow(-2*p+2,2)/2;
+      pe.style.left=(a[0]+(b[0]-a[0])*e)+'px';
+      pe.style.top =(a[1]+(b[1]-a[1])*e)+'px';
+      le.style.left=pe.style.left;le.style.top=pe.style.top;
+      fr++;
+      if(p<1){state.frames.push(requestAnimationFrame(step));}
+      else if(seg<pts.length-2){seg++;fr=0;state.frames.push(requestAnimationFrame(step));}
+      else{
+        if(keepVisible){le.classList.remove('show');res();}
+        else{setTimeout(()=>{pe.classList.remove('show');le.classList.remove('show');res();},220);}
+      }
+    }
+    state.frames.push(requestAnimationFrame(step));
+  });
+}
+
+/* ── SET STAGE ── */
+async function setStage(idx){
+  cancelFrames();hideAll();
+  state.cur=Math.max(0,Math.min(STAGES.length-1,idx));
+  const s=STAGES[state.cur];
+
+  /* pips */
+  for(let i=0;i<STAGES.length;i++){
+    const p=document.getElementById('pip'+i);
+    p.className='step-pip'+(i<state.cur?' done':i===state.cur?' cur':'');
+  }
+  document.getElementById('stepCounter').textContent=`${state.cur+1} / ${STAGES.length}`;
+
+  /* side panel */
+  document.getElementById('spNum').textContent=state.cur+1;
+  document.getElementById('spTitle').textContent=s.title;
+  document.getElementById('spSub').textContent=s.sub;
+  document.getElementById('spEmpty').style.display='none';
+  document.getElementById('spDesc').style.display='block';
+  document.getElementById('spDesc').textContent=s.desc;
+  document.getElementById('spDiv').style.display='block';
+  const tr=document.getElementById('spTags');tr.style.display='flex';tr.innerHTML='';
+  (s.tags||[]).forEach(([cls,text])=>{
+    const sp=document.createElement('span');sp.className=`sp-tag tag-${cls}`;sp.textContent=text;tr.appendChild(sp);
+  });
+
+  /* blocks */
+  ALL_BLKS.forEach(id=>{
+    const el=document.getElementById('blk-'+id);if(!el)return;
+    el.classList.remove('active','done');
+    if(s.active.includes(id))el.classList.add('active');
+    else{
+      let appeared=false;
+      for(let i=0;i<state.cur;i++){if(STAGES[i].active.includes(id)){appeared=true;break;}}
+      if(appeared)el.classList.add('done');
+    }
+  });
+
+  /* routes */
+  setRouteActive(s.routes||[]);
+
+  /* badges */
+  ALL_BLKS.forEach(id=>{
+    const b=document.getElementById('badge-'+id);if(!b)return;
+    let show=false;
+    for(let i=0;i<=state.cur;i++){if(STAGES[i].badges&&STAGES[i].badges[id]){show=true;break;}}
+    b.classList.toggle('show',show);
+  });
+
+  /* feature cells */
+  document.querySelectorAll('.feat-cell').forEach(c=>c.classList.toggle('lit',!!s.featLit));
+
+  /* eval fill */
+  if(s.fillEval||state.cur>=7){
+    document.getElementById('baseMae').textContent='0.137 kW';
+    document.getElementById('baseR2').textContent='0.912';
+    document.getElementById('lstmMae').textContent='0.084 kW';
+    document.getElementById('lstmR2').textContent='0.951';
+    document.getElementById('evalBase').textContent='0.137 kW';
+    document.getElementById('evalLstm').textContent='0.084 kW';
+    document.getElementById('evalImprv').textContent='38.7% ↓';
+  } else {
+    ['baseMae','baseR2','lstmMae','lstmR2','evalBase','evalLstm','evalImprv'].forEach(id=>{document.getElementById(id).textContent='-';});
+    document.getElementById('evalImprv').style.color='';
+  }
+
+  /* scroll active into view */
+  const xvals=s.active.map(id=>{const b=BLK[id];return b?b.x+b.w/2:0;});
+  if(xvals.length){
+    const mx=xvals.reduce((a,b)=>a+b,0)/xvals.length;
+    const wrap=document.getElementById('canvasWrap');
+    wrap.scrollTo({left:Math.max(0,mx-wrap.clientWidth/2),behavior:'smooth'});
+  }
+
+  /* animations */
+  if(s.parallel&&s.anim&&s.anim.length>=2){
+    await Promise.all(s.anim.map(a=>animPkt(a.pkt,a.route,a.lbl,!!s.afterAnim)));
+    if(s.afterAnim){
+      const a=s.afterAnim;await animPkt(a.pkt,a.type,a.route,false);
+      /* re-run with correct params */
+      await animPkt(a.pkt,a.route,a.lbl,false);
+    }
+  } else if(s.anim&&s.anim.length){
+    for(const a of s.anim)await animPkt(a.pkt,a.route,a.lbl,false);
+    if(s.afterAnim){const a=s.afterAnim;await animPkt(a.pkt,a.route,a.lbl,false);}
+  }
+}
+
+/* ── CONTROLS ── */
+function next(){
+  if(state.cur<STAGES.length-1)setStage(state.cur+1);
+  else stopPlay();
+}
+function stopPlay(){
+  state.playing=false;clearInterval(state.timer);state.timer=null;
+  document.getElementById('btnPlay').textContent='▶ 재생';
+}
+function togglePlay(){
+  state.playing=!state.playing;
+  if(state.playing){
+    document.getElementById('btnPlay').textContent='⏸ 일시정지';
+    const iv=()=>Math.round(3500/parseFloat(document.getElementById('speedRange').value));
+    state.timer=setInterval(()=>{if(state.cur>=STAGES.length-1){stopPlay();}else{next();}},iv());
+  } else {
+    stopPlay();
+  }
+}
+document.getElementById('btnPlay').addEventListener('click',togglePlay);
+document.getElementById('btnNext').addEventListener('click',()=>{stopPlay();next();});
+document.getElementById('btnPrev').addEventListener('click',()=>{stopPlay();if(state.cur>0)setStage(state.cur-1);});
+document.getElementById('btnReset').addEventListener('click',()=>{stopPlay();setStage(0);});
+document.getElementById('speedRange').addEventListener('input',function(){
+  document.getElementById('speedLabel').textContent=parseFloat(this.value).toFixed(1)+'×';
+  if(state.playing){clearInterval(state.timer);const iv=Math.round(3500/parseFloat(this.value));state.timer=setInterval(()=>{if(state.cur>=STAGES.length-1)stopPlay();else next();},iv);}
+});
+
+/* ── INIT ── */
+renderRoutes();
+setStage(0);
+</script>
+</body>
+</html>
